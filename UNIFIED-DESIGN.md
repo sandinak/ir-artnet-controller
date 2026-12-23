@@ -127,6 +127,7 @@ fleet's IR method:
 | `breadboard-ir.svg` | breadboard validation wiring (step 1 of the sequence) |
 | `ansible/` | standalone deploy role (`ir_artnet_tower`) + playbook for a single Pi |
 | `config.yaml` | ArtNet universe, transmit backend, channel→command map |
+| `config.candles-window.yaml` | what qlcconsole sends (ch1 select, ch2 window in tenths of a second) |
 | `config.candles-2ch.yaml` | **field-tested** candle patch (ch1 function, ch2 repeat) |
 | `ir_artnet/` | the service (parse / protocols / transmit backends / ArtNet / controller) |
 | `examples/status_leds.py` | status-LED demo (gpiozero) |

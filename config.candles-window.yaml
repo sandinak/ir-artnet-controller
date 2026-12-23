@@ -1,0 +1,48 @@
+# =====================================================================
+#  Tower IR blaster — candles, SELECT + WINDOW (what qlcconsole sends)
+#  Run:  python3 -m ir_artnet --config config.candles-window.yaml
+#
+#  Matches qlcconsole's fixture "Generic > IR Candle Remote":
+#
+#     ch1  SELECT     0 = nothing
+#                     1 = On        4 = Light     (steady)
+#                     2 = Off       5 = Dim
+#                     3 = Candle    6 = Brighten  (flicker = 3)
+#     ch2  WINDOW     how long to keep resending, in tenths of a second
+#                     (30 = 3 s; 0 = send nothing; 255 = constantly)
+#
+#  A change of SELECT or WINDOW starts the window again. Every resend of Dim
+#  or Brighten can move the candles another step, so keep WINDOW short there.
+#
+#  If the tower's LED driver inverts the signal, add ",invert=1" to the
+#  gpio-ir-tx line in config.txt; nothing changes here.
+# =====================================================================
+
+artnet:
+  universe: 0                 # set to the tower's Art-Net universe
+  bind_ip: "0.0.0.0"
+  short_name: "Tower-IR"
+  long_name: "Tower IR blaster (candles)"
+
+transmitter:
+  backend: ir-ctl
+  lirc_device: /dev/lirc0     # dtoverlay=gpio-ir-tx,gpio_pin=18 in config.txt
+  gpio_pin: 18                # (used only if backend: pigpio)
+  min_gap_ms: 60
+
+ir_files:
+  candles: "remotes/candles.ir"
+
+channels:
+  - mode: window
+    name: IR
+    select_channel: 1
+    window_channel: 2
+    repeats: 1                # IR frames per send
+    table:
+      1: "candles:On"
+      2: "candles:Off"
+      3: "candles:Candle"     # flicker mode
+      4: "candles:Light"      # steady mode
+      5: "candles:Dim"
+      6: "candles:Brighten"

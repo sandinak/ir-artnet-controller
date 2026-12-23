@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04      # ubuntu-latest (26.04) has no Python 3.9
     strategy:
       fail-fast: false
       matrix:
@@ -28,4 +28,5 @@ jobs:
       - name: Bench utilities work end to end
         run: |
           python -m ir_artnet --config config.candles-selector.yaml --list
+          python -m ir_artnet --config config.candles-window.yaml --list
           python -m ir_artnet --config config.yaml --dump projector:Power > /dev/null

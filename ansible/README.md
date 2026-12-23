@@ -92,6 +92,7 @@ ansible-playbook -i inventory.ini playbook-tower-ir.yml
 | `tower_static_ip` / `tower_gateway` | host_vars | reserved IP so QLC+ unicasts reliably |
 | `wifi_ssid` / `wifi_psk` | group_vars (vault the PSK) | join the show AP |
 | `ir_gpio_pin` | group_vars | gpio-ir-tx pin → MOSFET gate (default 18) |
+| `ir_active_low` | host_vars | `true` if the LED driver inverts the signal (2N3904 level shifter); adds `invert=1` to the overlay |
 | `transmit_backend` | group_vars | `ir-ctl` (default) or `pigpio` |
 | `candle_on_max_hz`, `candle_jitter_ms` | group_vars | held-look tuning (see `../DMX-CHART.md`) |
 | `allow_reboot` | group_vars / `-e` | let Ansible reboot after enabling the overlay |

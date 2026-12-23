@@ -1,6 +1,6 @@
 """Maps Art-Net DMX channel activity to IR command transmissions.
 
-Three per-channel trigger modes (chosen in config.yaml):
+Per-channel trigger modes (chosen in config.yaml):
 
   threshold  Fire the mapped command once each time the channel value rises
              across `threshold` (classic lighting-desk "button" behaviour).
@@ -12,6 +12,16 @@ Three per-channel trigger modes (chosen in config.yaml):
   rate       While the channel is above zero, repeat the command continuously
              at a rate scaled by the value (0..255 -> 0..max_hz).  Good for
              hold-to-repeat remotes (volume, dimmer up/down).
+
+  window     One `select_channel` picks the command (0 = none, unmapped
+             value = none); a `window_channel` sets how long to keep
+             resending, in tenths of a second, once (re)triggered (255 =
+             transmit constantly, no timeout). Resends fire as fast as the
+             shared bus allows (paced only by the transmitter's min_gap). A
+             held-steady value below 255 stops resending once its window
+             elapses; changing either channel restarts the window. One
+             output at a time by construction -- no cross-channel
+             contention.
 
 All transmissions funnel through a single worker thread so the shared IR bus is
 never double-driven and a global minimum gap is enforced between shots.
@@ -137,10 +147,12 @@ class ChannelMap:
         self._index: List[dict] = []
         self._rate: List[dict] = []
         self._selectors: List[dict] = []
+        self._windows: List[dict] = []
         self._prev = bytearray(512)          # last DMX frame for edge detection
         self._latest = b""                   # most recent frame (for rate loop + --watch)
         self._rate_state: Dict[int, float] = {}  # channel -> next fire time
         self._sel_state: Dict[int, dict] = {}    # selector index -> runtime state
+        self._win_state: Dict[int, dict] = {}    # window index -> runtime state
         self._lock = threading.Lock()
 
         for entry in cfg.get("channels", []):
@@ -153,12 +165,15 @@ class ChannelMap:
                 self._rate.append(self._prep_rate(entry))
             elif mode == "selector":
                 self._selectors.append(self._prep_selector(entry))
+            elif mode == "window":
+                self._windows.append(self._prep_window(entry))
             else:
                 raise ValueError(f"unknown channel mode {mode!r}")
 
-        # rate + selector modes need a clock independent of incoming ArtNet frames.
+        # rate + selector + window modes need a clock independent of incoming
+        # ArtNet frames.
         self._clock_thread = None
-        if self._rate or self._selectors:
+        if self._rate or self._selectors or self._windows:
             self._clock_thread = threading.Thread(
                 target=self._clock_loop, name="ir-clock", daemon=True)
 
@@ -244,6 +259,20 @@ class ChannelMap:
             "priority": bool(e.get("priority", False)),
         }
 
+    def _prep_window(self, e: dict) -> dict:
+        # Direct value->command map: DMX value 0 (or an unmapped value) = none.
+        table = {}
+        for k, v in e["table"].items():
+            table[self._key_range(k)] = self._resolve(v)
+        return {
+            "name": e.get("name", "win"),
+            "select": int(e["select_channel"]) - 1,
+            "window": int(e["window_channel"]) - 1,
+            "table": table,
+            "repeats": int(e.get("repeats", 1)),
+            "priority": bool(e.get("priority", False)),
+        }
+
     @staticmethod
     def _key_range(k) -> Tuple[int, int]:
         s = str(k)
@@ -298,6 +327,11 @@ class ChannelMap:
             for i, s in enumerate(self._selectors):
                 self._arm_selector(i, s, dmx)
 
+            # window arming likewise needs per-frame edge detection so a
+            # value change is never missed between clock-loop ticks.
+            for i, w in enumerate(self._windows):
+                self._arm_window(i, w, dmx)
+
             # snapshot this frame for next-frame edge detection
             self._prev[:len(dmx)] = dmx
             self._latest = bytes(dmx)  # for rate loop
@@ -348,6 +382,23 @@ class ChannelMap:
             go = "" if s["go"] is None else f" GO[{s['go'] + 1}]={_v(s['go'])}"
             rows.append((s["select"] + 1,
                          f"SEL[{s['name']}] v={sv}->{name} {cnt} @{hz:.1f}Hz{go}"))
+        for i, w in enumerate(self._windows):
+            def _v(off):
+                return dmx[off] if off < len(dmx) else 0
+            sv = _v(w["select"])
+            wv = _v(w["window"])
+            cmd = self._lookup(w["table"], sv) if sv > 0 else None
+            name = cmd.name if cmd else "—"
+            st = self._win_state.get(i)
+            deadline = st["deadline"] if st else 0.0
+            if st and st["cmd"] is not None and deadline == float("inf"):
+                state = "resending (constant)"
+            else:
+                remaining_s = max(0.0, deadline - time.monotonic()) if st else 0.0
+                state = f"resending {remaining_s:.1f}s left" if remaining_s > 0 else "idle"
+            win_label = "constant" if wv >= 255 else f"{wv / 10.0:.1f}s"
+            rows.append((w["select"] + 1,
+                         f"WIN[{w['name']}] v={sv}->{name} window={win_label} {state}"))
         rows.sort()
         return rows
 
@@ -359,6 +410,7 @@ class ChannelMap:
             now = time.monotonic()
             self._tick_rate(frame, now)
             self._tick_selectors(frame, now)
+            self._tick_windows(now)
 
     def _tick_rate(self, frame, now):
         for m in self._rate:
@@ -441,6 +493,49 @@ class ChannelMap:
                 if st["remaining"] > 0:
                     st["remaining"] -= 1
                 st["next"] = now + 1.0 / hz
+
+    def _arm_window(self, i, w, dmx):
+        """Runs in on_frame (under lock, every DMX frame). `select` picks the
+        command (0 or an unmapped value = none); `window` sets how long the
+        clock loop keeps resending, in tenths of a second (255 = constant,
+        no timeout). Changing either value restarts the window. Called with
+        self._lock held.
+        """
+        def _v(off):
+            return dmx[off] if off < len(dmx) else 0
+        sel_val = _v(w["select"])
+        win_val = _v(w["window"])
+        cmd = self._lookup(w["table"], sel_val) if sel_val > 0 else None
+        st = self._win_state.setdefault(
+            i, {"prev_select": -1, "prev_window": -1, "cmd": None, "deadline": 0.0})
+
+        changed = sel_val != st["prev_select"] or win_val != st["prev_window"]
+        st["prev_select"] = sel_val
+        st["prev_window"] = win_val
+
+        if cmd is None:
+            st["cmd"] = None
+            st["deadline"] = 0.0
+            return
+
+        if changed:
+            st["cmd"] = cmd
+            st["deadline"] = (float("inf") if win_val >= 255
+                               else time.monotonic() + win_val / 10.0)
+
+    def _tick_windows(self, now):
+        """Paces the resends for whatever _arm_window has latched, as fast as
+        the shared bus allows (min_gap does the actual pacing) until the
+        window's deadline passes."""
+        with self._lock:
+            for i, w in enumerate(self._windows):
+                st = self._win_state.get(i)
+                if not st or st["cmd"] is None or now >= st["deadline"]:
+                    continue
+                self._txq.submit(
+                    TxJob(st["cmd"], w["repeats"], f"{w['name']}:{st['cmd'].name}[win]",
+                          key=f"win:{i}"),
+                    coalesce=True, priority=w["priority"])
 
 
 class Controller:
