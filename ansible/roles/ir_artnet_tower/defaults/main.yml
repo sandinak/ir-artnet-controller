@@ -11,6 +11,9 @@ ir_artnet_python: "{{ ir_artnet_venv }}/bin/python"
 
 # IR output
 ir_gpio_pin: 18                 # gpio-ir-tx pin -> MOSFET gate
+# true if the tower's LED driver inverts the signal (e.g. a 2N3904 level shifter
+# ahead of the MOSFET). Set wrong, the emitters are on when they should be off.
+ir_active_low: false
 lirc_device: /dev/lirc0
 transmit_backend: ir-ctl        # ir-ctl (canonical) | pigpio
 

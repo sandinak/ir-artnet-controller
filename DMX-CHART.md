@@ -121,7 +121,26 @@ resends/s) or **`repeats`** (more IR shots per resend) in `config.candles.yaml`.
 feels "busy" or candles double-trigger, lower them. Start around `max_hz: 6`,
 `repeats: 1` and adjust against the actual choreography.
 
-## Two-channel personality (field-tested — start here)
+## Select + Window (what qlcconsole sends — start here)
+
+This is the patch for qlcconsole's **Generic ▸ IR Candle Remote** fixture. Config:
+[`config.candles-window.yaml`](config.candles-window.yaml).
+
+| DMX ch | Function | Values |
+|:------:|----------|--------|
+| **1** | **Select** | `0` = nothing · `1` On · `2` Off · `3` Candle (flicker) · `4` Light (steady) · `5` Dim · `6` Brighten |
+| **2** | **Window** | How long to keep resending, in **tenths of a second**: `30` = 3 s · `0` = nothing sent · `255` = **constantly** |
+
+The code goes out as fast as the bus allows until the window ends, then stops, even if
+the desk still holds the same values. Changing Select *or* Window starts it again; Select
+`0` stops it at once.
+
+> ⚠️ **Dim and Brighten step.** Each resend may move the candles one more step, so a long
+> window runs them all the way down or up. Start with Window `1` for those two.
+
+This mode has passed `selftest.py` but not yet been run against the real candles.
+
+## Two-channel personality with a repeat count (field-tested)
 
 This is the patch that was driven from QLC+ against the real candles on 2026-08-27.
 It is the `selector` mode with **Rate and GO left out**, which the daemon reads as

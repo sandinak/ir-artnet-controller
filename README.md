@@ -47,7 +47,7 @@ ordinary DMX channels.
 | **Codes** | Flipper Zero `.ir` files — `raw` captures *and* `parsed` protocols |
 | **Protocols** | NEC, NECext, Samsung32, Sony SIRC, RC5 (+ raw, always) |
 | **Output** | `ir-ctl` on `/dev/lirc0` (default) or `pigpio` DMA waves (fallback) |
-| **Trigger modes** | `threshold`, `index`, `rate`, `selector` |
+| **Trigger modes** | `threshold`, `index`, `rate`, `selector`, `window` |
 | **Runtime deps** | PyYAML. That's it. |
 
 ---
@@ -97,7 +97,7 @@ flowchart TB
 
 ## Trigger modes
 
-Every channel in `config.yaml` picks one of four modes. Pick by *what the operator does*:
+Every channel in `config.yaml` picks one of five modes. Pick by *what the operator does*:
 
 | Mode | Desk gesture | Use it for |
 |------|--------------|------------|
@@ -105,6 +105,7 @@ Every channel in `config.yaml` picks one of four modes. Pick by *what the operat
 | `index` | dial a value, hit GO | dozens of commands on two channels |
 | `rate` | hold a fader up | hold-to-repeat — volume, dimmer |
 | `selector` | a 4-channel fixture personality | the full remote as one desk fixture |
+| `window` | pick a code and how long to resend it | candles from qlcconsole (Select + Window) |
 
 ```mermaid
 flowchart TB
@@ -451,7 +452,8 @@ ir_artnet/
 ansible/           standalone deploy role (ir_artnet_tower) + playbook
 remotes/*.ir       captured remotes (candles, fogger, projector)
 examples/          status-LED demo (gpiozero)
-config*.yaml       mappings — base, candles (6ch), candles-2ch (field-tested), candles-selector
+config*.yaml       mappings — base, candles (6ch), candles-window (what qlcconsole sends),
+                   candles-2ch (repeat count, field-tested), candles-selector
 selftest.py        offline end-to-end test
 ir-artnet.service  systemd unit
 ```

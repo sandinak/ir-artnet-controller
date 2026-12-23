@@ -28,4 +28,5 @@ jobs:
       - name: Bench utilities work end to end
         run: |
           python -m ir_artnet --config config.candles-selector.yaml --list
+          python -m ir_artnet --config config.candles-window.yaml --list
           python -m ir_artnet --config config.yaml --dump projector:Power > /dev/null

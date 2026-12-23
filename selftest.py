@@ -276,6 +276,45 @@ def test_selector_2ch():
           f"count=3, continuous={len(cont)}, deselect stops)")
 
 
+def test_window():
+    """SELECT + WINDOW, as qlcconsole's IR Candle Remote sends it: ch2 is a
+    time in tenths of a second, 255 = constantly, and a change of either
+    channel starts it again. Loads the checked-in config."""
+    import yaml
+    with open("config.candles-window.yaml", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
+    cfg["_base_dir"] = "."
+    cfg["transmitter"]["min_gap_ms"] = 20
+    ctrl = Controller(cfg)
+    sent = []                          # (time, label) of what reaches the LEDs
+    ctrl.tx.transmit = lambda *a, **k: sent.append(time.monotonic())
+    ctrl.start()
+
+    def hold(sel, win, seconds):
+        """Resend the frame like a desk does; return the shots' times."""
+        b = bytearray(512)
+        b[0], b[1] = sel, win
+        sent.clear()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < seconds:
+            ctrl.on_dmx(0, bytes(b))
+            time.sleep(0.02)
+        return [t - t0 for t in sent]
+
+    timed = hold(1, 5, 1.2)            # On for 0.5 s, then quiet while held
+    assert len(timed) > 3 and max(timed) < 0.8, timed
+    again = hold(1, 6, 0.3)            # only WINDOW changed -> starts again
+    assert again, again
+    forever = hold(1, 255, 1.2)        # 255 keeps going
+    assert max(forever) > 1.0, forever
+    assert max(hold(0, 255, 0.5), default=0) < 0.2     # SELECT 0 stops it
+    assert hold(2, 0, 0.3) == []       # no window -> nothing
+    assert hold(9, 255, 0.3) == []     # a value with no button -> nothing
+    assert len(hold(5, 1, 0.5)) >= 1   # the shortest window still sends
+    ctrl.close()
+    print(f"  window OK (0.5 s={len(timed)} shots, constant, restart, stop)")
+
+
 def test_gen_config():
     from ir_artnet.__main__ import _gen_selector_config
     cfg, vmap = _gen_selector_config("remotes/candles.ir", key="candles")
@@ -305,6 +344,7 @@ if __name__ == "__main__":
     test_queue_coalesce_priority()
     test_selector()
     test_selector_2ch()
+    test_window()
     test_gen_config()
     test_snapshot()
     print("ALL TESTS PASSED")
