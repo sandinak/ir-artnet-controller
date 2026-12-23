@@ -1,22 +1,31 @@
 # Hardware — ArtNet IR Blaster driver stage (tower role)
 
-> **Unified with the step redesign — read `UNIFIED-DESIGN.md` first.** This is the
-> **tower blaster** role. It reuses the project's custom Pi HAT PCB with a
-> *different population*: the IR driver channels (**AO3400A** low-side FETs on
-> **J_IR0 / J_IR1**, JST-XH) are populated here and drive the tower emitter head,
-> while the Pixelblaze/pixel parts are left unpopulated (the reverse of a step
-> unit). IR is transmitted through the fleet-standard **`gpio-ir-tx` + `ir-ctl`**
-> path (`dtoverlay=gpio-ir-tx`, Ansible-managed). The discrete Perma-Proto build
-> below is the **hand-soldered prototype stage** of that HAT — same circuit, before
-> the JLCPCB run.
+> **No SMD, ever.** This build is **through-hole only** — Q1 is an IRLB8721
+> (TO-220), not the SOT-23 AO3400A referenced for the shared fleet HAT in
+> `UNIFIED-DESIGN.md`. That doc's AO3400A population plan does not apply to
+> the tower role; treat this file as the source of truth for the tower driver
+> stage. (`UNIFIED-DESIGN.md` still needs a pass to catch up on this — flagged,
+> not yet done.)
+>
+> **Gate drive needs a level-shifter.** GPIO18 is 3.3V-only and that isn't
+> enough to fully turn on the IRLB8721 for this load — confirmed on the bench,
+> not just a datasheet worry. A 2N3904 (TO-92, through-hole) sits between
+> GPIO18 and R1, boosting the gate signal to a full 5V swing. It inverts the
+> signal, so the daemon runs on the **`pigpio`** transmit backend with
+> `active_low: true` (not the kernel `gpio-ir-tx` + `ir-ctl` path) to
+> compensate in software. See `schematic.svg` / `breadboard-ir.svg` /
+> `hat-layout.svg` for the level-shifter stage.
 
 
 This is the electronics that sits between the Pi's GPIO pin and the high-power
 IR LED array in each front tower. It's a textbook **low-side N-channel MOSFET
-switch**: the Pi's 3.3 V GPIO carrier turns a logic-level FET on and off at 38 kHz,
-and the FET switches the LED string current from a separate 12 V supply. No PCB
-fabrication is required — everything below builds on a proto/terminal HAT with
-point-to-point soldering or screw terminals.
+switch**: a 3.3V→5V gate-drive stage (2N3904) turns a logic-level FET on and
+off at 38 kHz, and the FET switches the LED string current from a separate
+12 V supply. "Logic-level" MOSFETs don't all reliably saturate straight off
+a 3.3V GPIO despite the marketing — plan for the level-shifter stage rather
+than assuming a bare GPIO-to-gate wire will work. No PCB fabrication is
+required — everything below builds on a proto/terminal HAT with point-to-point
+soldering or screw terminals.
 
 ## What we're controlling
 
@@ -42,31 +51,32 @@ You asked for a HAT you can build the circuit on without etching a board. Two go
 routes, pick based on how much you want to solder:
 
 **Option A — Proto HAT with a soldered perfboard area (recommended).**
-The circuit is only ~5 components, so a proto HAT gives you a rock-solid, vibration-proof
+The circuit is only ~8 components, so a proto HAT gives you a rock-solid, vibration-proof
 build for touring.
 
 - **Adafruit Perma-Proto HAT for Pi Mini Kit – No EEPROM** (Adafruit #2310, ~$5). Plated
-  perfboard laid out as a breadboard, brings up all 40 GPIO. Solder Q1/R1/R2 here and
-  run the LED-array feed out to a screw terminal.
+  perfboard laid out as a breadboard, brings up all 40 GPIO. Solder Q1/Q2/R1/R2/R4/R5
+  here and run the LED-array feed out to a screw terminal.
 - Add a **2- or 3-position 5 mm screw terminal block** (e.g. Phoenix/generic, ~$1) soldered
   at the board edge for the LED-array + and – wires so tower cabling is tool-less.
 
 **Option B — Screw-terminal breakout HAT (minimal soldering).**
 If you'd rather not solder to a perfboard at all, use a GPIO screw-terminal HAT and mount
-Q1 on a small MOSFET carrier.
+Q1 (plus the Q2 level-shifter) on small through-hole carriers.
 
 - **GPIO screw-terminal breakout HAT** (52Pi "GPIO Terminal Block" / Electronics-Salon RPi
   T-block HAT, ~$10). Every GPIO and power pin lands on a labeled screw terminal.
-- Drive a **logic-level MOSFET module** from GPIO18 (see note on modules below). Wire
-  GPIO18 → module signal, GND → module GND, and the 12 V + LED array to the module's
-  power screw terminals. Zero soldering.
+- Build the Q2/R4/R5 level-shifter and Q1/R1/R2 switch stage (see wiring below) and land
+  their leads on the screw terminals — no perfboard soldering, just point-to-point wire.
 
-> ⚠️ **MOSFET-module caveat:** the ubiquitous blue "IRF520 MOSFET module" is **not**
-> truly logic-level — the IRF520 needs ~4.5 V on the gate to fully turn on and will run
-> hot and dim when driven from 3.3 V, especially switching at 38 kHz. If you go the module
-> route, use one built on a genuine logic-level FET (AO3400, IRLZ44N, IRL540N) or just
-> solder a discrete IRLB8721 per Option A. This one part choice is what makes or breaks
-> range and reliability.
+> ⚠️ **"Logic-level" doesn't always mean 3.3V-ready — confirmed the hard way on this
+> build.** The ubiquitous blue "IRF520 MOSFET module" is well-known to need ~4.5V on the
+> gate. Less obvious: even parts marketed as logic-level, including the **IRLB8721** this
+> BOM uses, may not fully saturate off a bare 3.3V GPIO for a multi-hundred-mA load —
+> confirmed on the bench, not a hypothetical. **Don't wire GPIO18 straight to Q1's gate.**
+> Build the Q2 (2N3904) level-shifter into the gate-drive path from the start; it's two
+> resistors and a $0.05 transistor, and it removes this whole failure mode regardless of
+> which specific "logic-level" FET ends up in the Q1 spot.
 
 ## Bill of materials (per tower / per Pi)
 
@@ -80,9 +90,12 @@ one driver stage + one blaster head of ~6–8 LEDs.
 |-----|------|-------------|-----|--------|-------|
 | — | Raspberry Pi | Pi 4 / Pi 3B+ / Pi Zero 2 W | 1 | $15–55 | Any Pi with a 40-pin header; needs wired or Wi-Fi Ethernet for ArtNet |
 | — | Proto/terminal HAT | Adafruit #2310 **or** GPIO screw-terminal HAT | 1 | $5–10 | See "Recommended HAT" |
-| Q1 | Logic-level N-MOSFET | **AO3400A** (SOT-23) — fleet-standard part | 1–2 | $0.15 | Same FET as the step HAT's IR channels. ~1–1.5 A practical per SOT-23; split a big tower array across **both** IR channels (J_IR0+J_IR1), or sub **IRLB8721** (TO-220) if one channel must carry >2 A |
-| R1 | Resistor | 220 Ω, ¼ W | 1 | $0.10 | Gate series (limits GPIO inrush) |
+| Q1 | Logic-level N-MOSFET | **IRLB8721** (TO-220) | 1–2 | $0.50 | Through-hole, no SMD. ~1 A/string practical; split a big tower array across **two** Q1/driver channels if needed |
+| Q2 | NPN switching transistor | **2N3904** (TO-92) | 1 | $0.05 | Gate-drive level-shifter — GPIO18's 3.3V isn't enough to fully turn on Q1. Inverts the signal (`transmitter.active_low: true`, `pigpio` backend compensates) |
+| R1 | Resistor | 220 Ω, ¼ W | 1 | $0.10 | Gate series, after the level-shifter (limits inrush into Q1's gate) |
 | R2 | Resistor | 10 kΩ, ¼ W | 1 | $0.10 | Gate pulldown (LED off during boot/reset) |
+| R4 | Resistor | 1 kΩ, ¼ W | 1 | $0.10 | Q2 base series (limits GPIO18 drive current into Q2) |
+| R5 | Resistor | 1 kΩ, ¼ W | 1 | $0.10 | Q2 collector pull-up to 5V (Pi's 5V pin) — sets the level-shifted signal's high level |
 | — | Screw terminal | 5 mm, 2- or 3-pos | 1–2 | $1 | LED-array feed + 12 V in |
 | — | Flyback/decoupling | 100 µF electrolytic + 0.1 µF across 12 V | 1 ea | $0.50 | Stiffens the rail against 38 kHz switching |
 
@@ -104,31 +117,40 @@ series (see math below). 850 nm is what almost all consumer/AV IR receivers expe
 
 | Item | Spec | Notes |
 |------|------|-------|
-| Pi → gate | any hookup wire | GPIO18 → R1 → Q1 gate |
+| Pi → level-shifter | any hookup wire | GPIO18 → R4 → Q2 base |
+| Level-shifter → gate | any hookup wire | Q2 collector → R1 → Q1 gate |
 | LED feed to tower | 18 AWG 2-conductor | carries the array current from Q1 drain / 12 V |
 | Ethernet | Cat5e | ArtNet from the lighting network to the Pi |
 
 ## Pi-HAT solder layout
 
-See **hat-layout.svg** for the top-down placement/soldering diagram. Only three
-components live on the HAT — Q1, R1, R2 — plus a 4-position screw terminal at the
-board edge for the tower cabling. The per-string current-limit resistors (R3) live
-out at the emitter head, not on the HAT.
+See **hat-layout.svg** for the top-down placement/soldering diagram. Six
+components live on the HAT — Q1, Q2, R1, R2, R4, R5 — plus a 4-position screw
+terminal at the board edge for the tower cabling. The per-string current-limit
+resistors (R3) live out at the emitter head, not on the HAT.
 
 Solder connections (all point-to-point on the proto field):
 
 | # | From | To | Wire |
 |---|------|-----|------|
-| 1 | Header **pin 12 (GPIO18)** | R1 pad A | signal |
-| 2 | R1 pad B | Q1 **gate** | signal |
-| 3 | Q1 **gate** | R2 pad A | — |
-| 4 | R2 pad B | GND rail (blue) | — |
-| 5 | Header **pin 14 (GND)** | GND rail (blue) | black |
-| 6 | Q1 **source** | GND rail (blue) | black |
-| 7 | Q1 **drain** | screw terminal **LED–** | — |
-| 8 | Screw **12V+** | +12 V rail (red) | red |
-| 9 | Screw **12V–** | GND rail (blue) | black |
-| 10 | Screw **LED+** | +12 V rail (red) | red |
+| 1 | Header **pin 12 (GPIO18)** | R4 pad A | signal |
+| 2 | R4 pad B | Q2 **base** | signal |
+| 3 | Q2 **emitter** | GND rail (blue) | black |
+| 4 | Q2 **collector** | R5 pad A | — |
+| 5 | R5 pad B | +5V (header **pin 2 or 4**) | red |
+| 6 | Q2 **collector** | R1 pad A | signal (shared node with #4) |
+| 7 | R1 pad B | Q1 **gate** | signal |
+| 8 | Q1 **gate** | R2 pad A | — |
+| 9 | R2 pad B | GND rail (blue) | — |
+| 10 | Header **pin 14 (GND)** | GND rail (blue) | black |
+| 11 | Q1 **source** | GND rail (blue) | black |
+| 12 | Q1 **drain** | screw terminal **LED–** | — |
+| 13 | Screw **12V+** | +12 V rail (red) | red |
+| 14 | Screw **12V–** | GND rail (blue) | black |
+| 15 | Screw **LED+** | +12 V rail (red) | red |
+
+**Verify Q2's B/C/E pinout against the actual 2N3904 datasheet/package markings
+before soldering** — this has bitten us twice already on other parts in this build.
 
 Screw-terminal outward cabling: **12V+/12V–** → the 12 V PSU; **LED+/LED–** → the
 emitter head (2-conductor to the tower top). Keep the Pi on its own 5 V USB supply;
@@ -160,9 +182,10 @@ series string from it and drop the per-string resistor.
 
 ## Assembly steps
 
-1. Solder Q1, R1, R2 and the decoupling caps onto the proto HAT (Option A), or land them
-   on the screw-terminal HAT + FET module (Option B).
-2. Wire **GPIO18 → R1 → Q1 gate**, and **R2 from gate to GND**.
+1. Solder Q1, Q2, R1, R2, R4, R5 and the decoupling caps onto the proto HAT (Option A), or
+   land them point-to-point on the screw-terminal HAT (Option B).
+2. Wire **GPIO18 → R4 → Q2 base**; **Q2 emitter → GND**; **Q2 collector → R5 → +5V** and
+   **Q2 collector → R1 → Q1 gate**; **R2 from Q1 gate to GND**.
 3. **Q1 source → Pi GND** (and to the 12 V return — one common ground; this is essential).
 4. Build the LED head: 2-in-series strings, each with its R3 (or one CC driver), all
    strings in parallel. Cathode end of each string ties together → **Q1 drain**. Anode

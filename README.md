@@ -21,12 +21,19 @@ Lighting desk ──Art-Net/DMX──▶  Raspberry Pi  ──GPIO 38 kHz──�
 1. **ArtNet receiver** (`artnet.py`) listens on UDP 6454, decodes ArtDMX frames
    for your configured universe, and hands the 512 channel values to the controller.
 2. **Channel map** (`controller.py`) watches the channels you care about and, on the
-   right kind of change, fires a mapped IR command. Three trigger modes:
+   right kind of change, fires a mapped IR command. Trigger modes:
    - **threshold** — fire once when the channel rises past a level (a desk "button").
    - **index** — one channel's value selects a command from a table; a second `go`
      channel fires it. Dozens of commands on two channels.
    - **rate** — while the channel is up, repeat the command at a value-scaled rate
      (hold-to-repeat, e.g. volume/dimmer).
+   - **window** — one `select` channel picks the command, a `window` channel sets how
+     long (in tenths of a second) to resend once triggered — 255 = resend constantly,
+     no timeout. Resending stops when the window elapses even if the value is still
+     held, and restarts on any change. One output at a time by construction — see
+     `DMX-CHART.md` for the candle rig's patch.
+   - **selector** — `select` + `rate` + `count` + `go` channels for explicit Hz/burst
+     control, generated via `--gen-config`.
 3. **IR library** (`flipper.py` + `protocols.py`) loads your Flipper `.ir` files.
    Both `raw` captures and `parsed` protocols (NEC, NECext, Samsung32, Sony SIRC,
    RC5) are normalised to raw mark/space timings.
@@ -130,17 +137,15 @@ DMX value and the action the daemon computes from it, plus transmit counters:
 
 ```
 [tx 12  drop 0  coal 34  preempt 1]  frame=512B
-   ch1   rate candles:ON v=200 @3.80Hz
-   ch2   rate candles:OFF v=0 off PRIO
-   ch10  idx sel=0->— GO[11]=0
+   ch1   WIN[candles] v=1->ON window=2.0s resending 1.4s left
 ```
 
 - **All channels `v=0`** → the desk isn't reaching this box: check universe number,
   the tower's IP / unicast target, and WiFi.
-- **`v=` moves but no `TX` in `-v` logs** → threshold not crossed or below `floor`.
-- **`drop` climbing** → the queue is saturating; lower `max_hz`/`repeats` or raise
+- **`v=` moves but stays `idle`** → SELECT is 0 or an unmapped value, or WINDOW is 0.
+- **`drop` climbing** → the queue is saturating; shorten WINDOW/`repeats` or raise
   `min_gap_ms`.
-- **`coal` climbing** is normal for held looks — stale repeats collapsing (good).
+- **`coal` climbing** is normal while resending — stale repeats collapsing (good).
 - **`TX failed … /dev/lirc0`** → the `gpio-ir-tx` overlay isn't active; reboot after
   enabling it (or the Ansible role hasn't rebooted yet).
 

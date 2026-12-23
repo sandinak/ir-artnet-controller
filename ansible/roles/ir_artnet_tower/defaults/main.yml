@@ -3,10 +3,20 @@
 ir_artnet_dir: /opt/ir-artnet
 ir_artnet_user: pi
 
+# Discrete log file (separate from journald) for quick troubleshooting.
+ir_artnet_log_dir: /var/log/ir-artnet
+ir_artnet_log_file: "{{ ir_artnet_log_dir }}/ir-artnet.log"
+
 # IR output
 ir_gpio_pin: 18                 # gpio-ir-tx pin -> MOSFET gate
 lirc_device: /dev/lirc0
 transmit_backend: ir-ctl        # ir-ctl (canonical) | pigpio
+# Set true for towers with an inverting gate-drive stage (e.g. a 2N3904
+# level-shifter feeding a MOSFET that needs more than 3.3V to fully turn on).
+# On the canonical ir-ctl backend this sets the gpio-ir-tx overlay's own
+# invert=1 param (no pigpio/internet access needed). On the pigpio backend
+# it's passed through as transmitter.active_low instead.
+ir_active_low: false
 
 # Bookworm uses /boot/firmware/config.txt; older Raspbian uses /boot/config.txt
 boot_config_path: /boot/firmware/config.txt

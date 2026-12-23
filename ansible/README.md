@@ -62,13 +62,29 @@ ansible-playbook -i inventory.ini playbook-tower-ir.yml
 | `wifi_ssid` / `wifi_psk` | group_vars (vault the PSK) | join the show AP |
 | `ir_gpio_pin` | group_vars | gpio-ir-tx pin → MOSFET gate (default 18) |
 | `transmit_backend` | group_vars | `ir-ctl` (default) or `pigpio` |
-| `candle_on_max_hz`, `candle_jitter_ms` | group_vars | held-look tuning (see `../DMX-CHART.md`) |
 | `allow_reboot` | group_vars / `-e` | let Ansible reboot after enabling the overlay |
+
+Resend timing (the WINDOW channel) is set live from the desk, not from Ansible vars —
+see `../DMX-CHART.md`.
 
 ## Updating the candle codes
 
 After capturing the real remote on the Flipper, replace `../remotes/candles.ir` in the
 repo and re-run the playbook — it redeploys the `.ir` file and restarts the service.
+
+## Logs
+
+The service writes to a discrete log file instead of only journald, so a tower can be
+diagnosed without `journalctl` access:
+
+```
+tail -f /var/log/ir-artnet/ir-artnet.log        # on the tower
+```
+
+Rotated weekly (4 weeks kept, compressed) via `/etc/logrotate.d/ir-artnet`. `journalctl
+-u ir-artnet` still shows service start/stop/restart events, just not the daemon's own
+stdout/stderr, which goes to the file. Override the path with `ir_artnet_log_dir` /
+`ir_artnet_log_file` (group_vars) if you'd rather keep it under `ir_artnet_dir`.
 
 ## Notes
 

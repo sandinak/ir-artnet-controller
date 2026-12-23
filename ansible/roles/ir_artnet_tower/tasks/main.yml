@@ -29,6 +29,22 @@
     owner: "{{ ir_artnet_user }}"
     mode: "0755"
 
+- name: Ensure discrete log directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ ir_artnet_log_dir }}"
+    state: directory
+    owner: "{{ ir_artnet_user }}"
+    mode: "0755"
+
+- name: Install logrotate policy for the ir-artnet log
+  become: true
+  ansible.builtin.template:
+    src: ir-artnet.logrotate.j2
+    dest: /etc/logrotate.d/ir-artnet
+    owner: root
+    mode: "0644"
+
 - name: Deploy ir_artnet package
   become: true
   ansible.builtin.copy:
@@ -63,8 +79,17 @@
   ansible.builtin.lineinfile:
     path: "{{ boot_config_path }}"
     regexp: '^dtoverlay=gpio-ir-tx'
-    line: "dtoverlay=gpio-ir-tx,gpio_pin={{ ir_gpio_pin }}"
+    line: "dtoverlay=gpio-ir-tx,gpio_pin={{ ir_gpio_pin }}{{ ',invert=1' if ir_active_low | bool else '' }}"
   when: transmit_backend == 'ir-ctl'
+  notify: reboot pi
+
+- name: Remove the gpio-ir-tx overlay when using the pigpio backend
+  become: true
+  ansible.builtin.lineinfile:
+    path: "{{ boot_config_path }}"
+    regexp: '^dtoverlay=gpio-ir-tx'
+    state: absent
+  when: transmit_backend == 'pigpio'
   notify: reboot pi
 
 - name: Enable pigpiod (only for the pigpio backend)

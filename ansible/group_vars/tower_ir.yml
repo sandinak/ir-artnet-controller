@@ -2,12 +2,16 @@
 # Shared settings for all tower IR blasters.
 
 ir_gpio_pin: 18
+# tower1's Q1 (IRLB8721) needs a 5V gate drive GPIO18 can't give it directly;
+# a 2N3904 level-shifter now sits between GPIO18 and R1. It inverts the
+# signal. Compensated via the gpio-ir-tx overlay's own invert=1 param (set
+# by ir_active_low on the ir-ctl backend) rather than pigpio, since the tower
+# Pis sit on an isolated show network with no internet route to apt-install
+# pigpio. Production towers using the AO3400A HAT (no level-shifter) should
+# override back to false in host_vars.
 transmit_backend: ir-ctl
+ir_active_low: true
 allow_reboot: false            # set true (or -e allow_reboot=true) on first run
-
-# Held-look tuning (see DMX-CHART.md). Adjust after the IR hit-rate test.
-candle_on_max_hz: 6
-candle_jitter_ms: 30
 
 # --- Show WiFi (unicast Art-Net) ---
 # Uncomment and set to have Ansible join the towers to the show AP.

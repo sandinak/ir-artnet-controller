@@ -14,6 +14,8 @@ WorkingDirectory={{ ir_artnet_dir }}
 ExecStart=/usr/bin/python3 -m ir_artnet --config {{ ir_artnet_dir }}/config.yaml
 Restart=on-failure
 RestartSec=3
+StandardOutput=append:{{ ir_artnet_log_file }}
+StandardError=append:{{ ir_artnet_log_file }}
 
 [Install]
 WantedBy=multi-user.target
